@@ -36,3 +36,31 @@ test('panel acknowledges click immediately and explains blocked, failed and succ
     assert.match(elements.get('refreshFeedback').textContent, expected);
   }
 });
+
+test('update button only opens the known GitHub release page after a user click', async () => {
+  const html = readFileSync(new URL('../panel/index.html', import.meta.url), 'utf8');
+  const js = readFileSync(new URL('../panel/app.js', import.meta.url), 'utf8');
+  const elements = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(m => [m[1], {
+    textContent: '', addEventListener(name, fn) { this[name] = fn; }
+  }]));
+  const listeners = new Map();
+  const opened = [];
+  const document = { getElementById: id => elements.get(id), querySelectorAll: () => [] };
+  const window = { orca: {
+    shell: { openExternal: async url => { opened.push(url); return { opened: true }; } },
+    plugin: { on: (name, fn) => listeners.set(name, fn), request: async name =>
+      name === 'updates.state' ? { current: '0.1.3' } : null }
+  } };
+  runInNewContext(js, { document, window });
+  await Promise.resolve();
+  const notify = listeners.get('updates.changed');
+  notify({ current: '0.1.3', latest: { tag: 'v0.1.4-preview', url: 'https://evil.invalid/', preview: true } });
+  assert.match(elements.get('updateStatus').textContent, /发现 v0.1.4-preview/);
+  assert.equal(opened.length, 0);
+  elements.get('openUpdate').click();
+  assert.deepEqual(opened, ['https://github.com/chengms/orca-api-credit-monitor/releases/tag/v0.1.4-preview']);
+  notify({ current: '0.1.3', latest: { tag: '../../evil.invalid/' } });
+  assert.equal(elements.get('openUpdate').hidden, true);
+  elements.get('openUpdate').click();
+  assert.equal(opened.length, 1);
+});

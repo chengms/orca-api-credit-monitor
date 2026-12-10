@@ -36,7 +36,7 @@ function fixture(opts = {}) {
     commands: { register: (name, fn) => commands.set(name, fn) }
   };
   const worker = createWorker(orca, { now: () => time, setTimeout(fn, ms) { pendingTimer = [fn, ms]; return 1; },
-    clearTimeout() { pendingTimer = null; }, openPanel: opts.openPanel || (async () => true),
+    clearTimeout() { pendingTimer = null; }, updateFetch: opts.updateFetch, openPanel: opts.openPanel || (async () => true),
     resolveProxy: opts.resolveProxy ?? (async p => p.mode === 'local' ?
       { label: 'manual', url: p.url } : { label: 'direct' }),
     readCosts: async args => {
@@ -210,4 +210,20 @@ test('details falls back to a fixed local hint if packaged panel launcher is not
   assert.equal(bundledCli('darwin', '/Applications/Orca.app/Contents/MacOS/Orca'), '/Applications/Orca.app/Contents/Resources/bin/orca');
   assert.equal(bundledCli('linux', '/opt/orca/orca'), '/opt/orca/resources/bin/orca-ide');
   assert.equal(bundledCli('linux', './orca'), null);
+});
+
+test('worker checks releases at startup without a billing key, then on its own cadence', async t => {
+  let checks = 0;
+  const f = fixture({ updateFetch: async () => { checks++; return { tag: 'v0.1.4', preview: false }; } });
+  t.after(f.worker.stop);
+  await f.worker.start(); await f.flush();
+  assert.equal(checks, 1);
+  assert.equal(f.count(), 0);
+  assert.equal(f.handlers.get('updates.state')().latest.tag, 'v0.1.4');
+  assert.equal(f.calls.filter(([method]) => method === 'storage.set').length, 0);
+  assert.ok(f.posts.some(([name, view]) => name === 'updates.changed' && view.latest?.tag === 'v0.1.4'));
+  f.addTime(POLL_MS); f.fire(); await f.flush();
+  assert.equal(checks, 1);
+  f.addTime(6 * 60 * 60 * 1000); f.fire(); await f.flush();
+  assert.equal(checks, 2);
 });

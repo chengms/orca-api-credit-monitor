@@ -4,8 +4,11 @@ import { access } from 'node:fs/promises';
 import { X_OK } from 'node:constants';
 import { promisify } from 'node:util';
 import { cycleIdentity, estimateBalance, readCosts, retryDelayMs, shouldNotify, validateConfig } from './lib/core.mjs';
-import { costsTransport, resolveProxy, supportedProxyRuntime, validateProxy } from './lib/proxy.mjs';
+import { costsTransport, releasesTransport, resolveProxy, supportedProxyRuntime, validateProxy } from './lib/proxy.mjs';
 
+import { createUpdateCheck, readReleases } from './lib/updates.mjs';
+
+const VERSION = '0.1.3';
 export const STATE_KEY = 'api-credit-monitor-v1';
 export const SECRET_KEY = 'openai-admin-key';
 export const POLL_MS = 300_000;
@@ -135,6 +138,18 @@ export function createWorker(orca, deps = {}) {
   let publishing = Promise.resolve();
   let editTail = Promise.resolve();
   let routeLabel = null;
+  const updates = deps.updateFetch || deps.enableUpdates ? createUpdateCheck({
+    current: VERSION, now,
+    onChange: snapshot => { try { orca.panels.post('updates.changed', snapshot); } catch {} },
+    fetchLatest: deps.updateFetch ?? (async (signal, checkedAt) => {
+      // Do not read, forward, or even pass billing configuration/key into this request.
+      const route = await resolveRoute(state.proxy);
+      if (signal.aborted || (route.url && !runtime())) throw new Error('unavailable');
+      const connection = releasesTransport(route);
+      try { return await readReleases({ current: VERSION, fetchImpl: connection.fetchImpl, signal, now: checkedAt }); }
+      finally { connection.close(); }
+    })
+  }) : null;
 
   function current() {
     const balance = state.mode === 'demo' ? demoSnapshot(now(), state.demoTier) :
@@ -181,7 +196,10 @@ export function createWorker(orca, deps = {}) {
         if (left > 0) delay = Math.min(delay, left + 5);
       }
     }
-    timer = schedule(() => { void refresh().catch(() => {}); }, delay);
+    timer = schedule(() => {
+      if (state.mode === 'live') void updates?.check().catch(() => {});
+      void refresh().catch(() => {});
+    }, delay);
     timer?.unref?.();
   }
   function refresh() {
@@ -299,6 +317,9 @@ export function createWorker(orca, deps = {}) {
     try { state = restore((await call('storage.get', { key: STATE_KEY })).value); } catch { state.error = 'storage'; }
     try { protection = (await call('secrets.protection')).status; } catch {}
     await readSecret(); // Probe presence only; never forward the secret to state or a panel.
+    orca.panels.handle('updates.state', () => updates?.current() ?? { current: VERSION });
+    orca.panels.handle('updates.check', () => updates?.check(true) ?? { current: VERSION });
+    if (state.mode === 'live') void updates?.check().catch(() => {});
     orca.panels.handle('credits.state', () => current());
     // Scoped fetch is time-bounded; explicitly acknowledge a skip or result to the panel.
     orca.panels.handle('credits.refresh', manualRefresh);
@@ -363,6 +384,7 @@ export function createWorker(orca, deps = {}) {
   }
   function stop() {
     disposed = true;
+    updates?.stop();
     generation++;
     unschedule(timer);
   }
@@ -371,7 +393,7 @@ export function createWorker(orca, deps = {}) {
 
 let active;
 export default async function activate(orca) {
-  active = createWorker(orca);
+  active = createWorker(orca, { enableUpdates: true });
   await active.start();
 }
 export function deactivate() { active?.stop(); active = null; }

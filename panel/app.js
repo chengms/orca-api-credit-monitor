@@ -36,6 +36,21 @@
   let locked = false;
   let manualPending = false;
   let liveView;
+  let updateView;
+  const releasePage = 'https://github.com/chengms/orca-api-credit-monitor/releases';
+  function renderUpdate(view) {
+    if (!view) return;
+    updateView = view;
+    const tag = view.latest?.tag;
+    const safe = typeof tag === 'string' && /^v?\d{1,6}\.\d{1,6}\.\d{1,6}(?:-preview(?:\.\d{1,6})?)?$/.test(tag);
+    const label = safe ? '发现 ' + tag + (view.latest.preview ? '（预览版）' : '') :
+      view.checkedAt ? '最近检查未发现新版' : '尚未检查';
+    show('updateStatus', '当前版本 ' + (view.current ?? '—') + ' · ' +
+      (view.checking ? '正在检查…' : label) + (view.error ? ' · GitHub 检查失败，稍后重试' : '') +
+      (view.checkedAt ? ' · 上次成功 ' + time(view.checkedAt) : ''));
+    $('checkUpdate').disabled = !!view.checking;
+    $('openUpdate').hidden = !safe;
+  }
 
   function fillConfig(config) {
     const fields = $('config').elements;
@@ -117,11 +132,11 @@
       if (liveView) render(liveView);
     }
   }
-  function openOfficial(url) {
+  function openOfficial(url, failure = '无法打开浏览器，请直接访问 platform.openai.com。') {
     // Call without any prior await to retain Orca's required click activation.
     window.orca.shell.openExternal(url).then(result => {
       if (!result?.opened) show('feedback', '未打开外部页面。');
-    }).catch(() => show('feedback', '无法打开浏览器，请直接访问 platform.openai.com。'));
+    }).catch(() => show('feedback', failure));
   }
   $('billing').addEventListener('click', () => openOfficial(billingUrl));
   $('creditGrants').addEventListener('click', () => openOfficial(grantUrl));
@@ -188,5 +203,19 @@
     return;
   }
   window.orca.plugin.on('credits.changed', render);
+  window.orca.plugin.on('updates.changed', renderUpdate);
+  $('checkUpdate').addEventListener('click', async () => {
+    if ($('checkUpdate').disabled) return;
+    renderUpdate({ ...updateView, checking: true });
+    try { renderUpdate(await request('updates.check')); }
+    catch { renderUpdate({ ...updateView, checking: false, error: 'unavailable' }); }
+  });
+  $('openUpdate').addEventListener('click', () => {
+    const tag = updateView?.latest?.tag;
+    if (typeof tag === 'string' && /^v?\d{1,6}\.\d{1,6}\.\d{1,6}(?:-preview(?:\.\d{1,6})?)?$/.test(tag)) {
+      openOfficial(releasePage + '/tag/' + tag, '无法打开浏览器，请直接查看项目 GitHub Releases。');
+    }
+  });
+  request('updates.state').then(renderUpdate).catch(() => show('updateStatus', '未能读取更新状态。'));
   request('credits.state').then(render).catch(() => show('state', 'Orca 插件工作进程未能启动。'));
 })();

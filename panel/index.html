@@ -37,6 +37,15 @@
       <p id="refreshFeedback" class="muted" role="status"></p>
     </section>
 
+    <section aria-label="插件更新">
+      <p id="updateStatus" role="status">正在读取插件版本…</p>
+      <div class="actions">
+        <button id="checkUpdate" type="button">检查新版</button>
+        <button id="openUpdate" type="button" hidden>查看更新（GitHub）</button>
+      </div>
+      <p class="muted">自动检查公开 GitHub Releases，不上传账单数据或密钥，也不自动下载执行。保留现有设置请用本地安装方式原位升级。</p>
+    </section>
+
     <section>
       <details>
         <summary>网络代理</summary>
