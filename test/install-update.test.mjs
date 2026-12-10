@@ -69,7 +69,7 @@ test('Orca fingerprint approval is explicit, one-time, release and digest bound'
     connect: async () => ({ fetchImpl: async () => new Response(bytes), close() {} }),
     stage: async () => '/isolated/version', cleanup: async dir => { removed.push(dir); },
     run: async (dir, fingerprint) => { calls.push([dir, fingerprint]); return !fingerprint ?
-      { ok: false, stdout: 'local.api-credit-monitor 0.1.5 needs approval before it can run.\r\nFingerprint: '+fp+'\r\n' } : { ok: true }; }
+      { ok: false, code: 3, stdout: 'local.api-credit-monitor 0.1.5 needs approval before it can run.\r\nFingerprint: '+fp+'\r\n' } : { ok: true }; }
   });
   assert.equal((await inst.install('untrusted')).result, 'unavailable');
   assert.equal(calls.length, 0);

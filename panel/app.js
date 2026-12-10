@@ -30,7 +30,7 @@
     return Number.isFinite(d.getTime())
       ? new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'medium', hour12: false }).format(d) : '—';
   };
-  const request = (name, input) => window.orca.plugin.request(name, input, { timeoutMs: 30_000 });
+  const request = (name, input) => window.orca.plugin.request(name, input, { timeoutMs: name === 'updates.install' ? 50_000 : 30_000 });
   let filled = false;
   let proxyFilled = false;
   let locked = false;

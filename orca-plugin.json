@@ -4,7 +4,7 @@
   "execution": "trusted-worker",
   "id": "api-credit-monitor",
   "name": "OpenAI API 赠额监控",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "只读查看 OpenAI API 组织成本及赠额估算；与 Orca 内置 Codex 额度独立。",
   "engines": { "orca": ">=1.4.300" },
   "pluginApi": 1,

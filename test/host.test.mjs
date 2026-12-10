@@ -214,14 +214,15 @@ test('details falls back to a fixed local hint if packaged panel launcher is not
 
 test('worker checks releases at startup without a billing key, then on its own cadence', async t => {
   let checks = 0;
-  const f = fixture({ updateFetch: async () => { checks++; return { tag: 'v0.1.4', preview: false }; } });
+  const f = fixture({ updateFetch: async () => { checks++; return { tag: 'v0.1.6', preview: false }; } });
   t.after(f.worker.stop);
   await f.worker.start(); await f.flush();
   assert.equal(checks, 1);
   assert.equal(f.count(), 0);
-  assert.equal(f.handlers.get('updates.state')().latest.tag, 'v0.1.4');
+  assert.equal(f.handlers.get('updates.state')().latest.tag, 'v0.1.6');
   assert.equal(f.calls.filter(([method]) => method === 'storage.set').length, 0);
-  assert.ok(f.posts.some(([name, view]) => name === 'updates.changed' && view.latest?.tag === 'v0.1.4'));
+  assert.ok(f.posts.some(([name, view]) => name === 'updates.changed' && view.latest?.tag === 'v0.1.6'));
+  assert.match(f.status().text, /有新版/);
   f.addTime(POLL_MS); f.fire(); await f.flush();
   assert.equal(checks, 1);
   f.addTime(6 * 60 * 60 * 1000); f.fire(); await f.flush();

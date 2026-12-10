@@ -1,7 +1,7 @@
 {
   "name": "orca-api-credit-monitor",
   "private": true,
-  "version": "0.1.4",
+  "version": "0.1.5",
   "type": "module",
   "engines": {"node": ">=22"},
   "scripts": {"test": "node --test", "test:core": "node --test test/core.test.mjs"}

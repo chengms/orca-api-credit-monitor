@@ -10,7 +10,7 @@ import { createUpdateCheck, readReleases } from './lib/updates.mjs';
 
 import { makeInstaller } from './lib/update-orchestrator.mjs';
 
-const VERSION = '0.1.4';
+const VERSION = '0.1.5';
 export const STATE_KEY = 'api-credit-monitor-v1';
 export const SECRET_KEY = 'openai-admin-key';
 export const POLL_MS = 300_000;
@@ -82,10 +82,11 @@ function display(view) {
     '重置 ' + b.cycleEnd, '更新 ' + (b.lastUpdated || '未知')
   ].join(' · ');
   const note = stale ? '（非实时）' : '';
+  const upgrade = !demo && view.updateAvailable ? ' · 有新版' : '';
   return {
-    id: STATUS_ID, text: (tag + '：' + (b.remainingUsd === null ? state : '~' + money(b.remainingUsd) +
-      ' ' + percent(b.percentRemaining) + (stale ? ' · 旧' : ''))).slice(0, 64),
-    tooltip: (tag + note + ' · ' + details + ' · 点击打开详情').slice(0, 256),
+    id: STATUS_ID, text: ((tag + '：' + (b.remainingUsd === null ? state : '~' + money(b.remainingUsd) +
+      ' ' + percent(b.percentRemaining) + (stale ? ' · 旧' : ''))).slice(0, 64 - upgrade.length) + upgrade),
+    tooltip: (tag + note + upgrade + ' · ' + details + ' · 点击打开详情').slice(0, 256),
     tone: b.tier === 'critical' ? 'danger' : b.tier === 'warning' ? 'warning' :
       view.error ? 'warning' : b.remainingUsd === null || stale ? 'neutral' : 'accent',
     icon: b.tier === 'critical' || b.tier === 'warning' ? 'warning' : 'gauge'
@@ -121,7 +122,7 @@ async function invokeInstall(dir, fingerprint) {
   const args = ['plugin', 'install', dir, '--environment', 'local'];
   if (fingerprint) args.push('--approve', fingerprint);
   try { await run(cli, args, opts); return { ok: true }; }
-  catch (error) { return { ok: false, stdout: error.stdout, stderr: error.stderr }; }
+  catch (error) { return { ok: false, code: error.code, stdout: error.stdout, stderr: error.stderr }; }
 }
 async function revealPackagedPanel() {
   if (!process.env.ORCA_USER_DATA_PATH) return false;
@@ -160,9 +161,17 @@ export function createWorker(orca, deps = {}) {
   let publishing = Promise.resolve();
   let editTail = Promise.resolve();
   let routeLabel = null;
+  let updateAvailable = false;
   const updates = deps.updateFetch || deps.enableUpdates ? createUpdateCheck({
     current: VERSION, now,
-    onChange: snapshot => { try { orca.panels.post('updates.changed', snapshot); } catch {} },
+    onChange(snapshot) {
+      try { orca.panels.post('updates.changed', snapshot); } catch {}
+      const hasRelease = !!snapshot.latest && !snapshot.error;
+      if (updateAvailable !== hasRelease) {
+        updateAvailable = hasRelease;
+        publish();
+      }
+    },
     fetchLatest: deps.updateFetch ?? (async (signal, checkedAt) => {
       // Do not read, forward, or even pass billing configuration/key into this request.
       const route = await resolveRoute(state.proxy);
@@ -195,7 +204,7 @@ export function createWorker(orca, deps = {}) {
     return { mode: state.mode, config: state.config, balance, keyPresent, protection, stale,
       error: state.mode === 'demo' ? null : state.error,
       nextRetryAt: state.retryAt ? dateString(state.retryAt) : null,
-      refreshing: !!inFlight, demoTier: state.demoTier, proxy: state.proxy, route: routeLabel };
+      refreshing: !!inFlight, updateAvailable, demoTier: state.demoTier, proxy: state.proxy, route: routeLabel };
   }
   function publish() {
     const snapshot = current();
