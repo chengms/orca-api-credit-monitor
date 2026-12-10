@@ -37,6 +37,8 @@
   let manualPending = false;
   let liveView;
   let updateView;
+  let installBusy = false;
+  let installReview = null;
   const releasePage = 'https://github.com/chengms/orca-api-credit-monitor/releases';
   function renderUpdate(view) {
     if (!view) return;
@@ -50,6 +52,13 @@
       (view.checkedAt ? ' · 上次成功 ' + time(view.checkedAt) : ''));
     $('checkUpdate').disabled = !!view.checking;
     $('openUpdate').hidden = !safe;
+    $('installUpdate').hidden = !safe || !view.latest.asset || !!view.error;
+    $('installUpdate').disabled = installBusy || !!installReview;
+    $('installReview').hidden = !installReview;
+    $('approveUpdate').disabled = installBusy;
+    $('cancelUpdate').disabled = installBusy;
+    if (installReview) show('installReviewText', 'Orca 要求确认来源。版本 ' + installReview.tag +
+      ' 会使用本机账户运行插件代码，沿用本插件自己的存储、加密密钥和通知权限。确认后原位安装，不卸载旧插件。');
   }
 
   function fillConfig(config) {
@@ -209,6 +218,46 @@
     renderUpdate({ ...updateView, checking: true });
     try { renderUpdate(await request('updates.check')); }
     catch { renderUpdate({ ...updateView, checking: false, error: 'unavailable' }); }
+  });
+  async function applyUpdate(input) {
+    if (installBusy) return;
+    installBusy = true;
+    renderUpdate(updateView);
+    show('installFeedback', input.token ? '正在请 Orca 安装，面板可能重新加载…' : '正在下载并校验更新…');
+    try {
+      const result = await request('updates.install', input);
+      installReview = result?.result === 'review' && typeof result.token === 'string' ?
+        { tag: input.tag, token: result.token } : null;
+      show('installFeedback', ({
+        review: '文件已校验，等待 Orca 安装授权。',
+        installed: 'Orca 已安装新版，面板将重新加载。',
+        expired: '安装授权已失效，请重新点击下载并安装。',
+        manual_review: '此版本的插件清单或权限有变，请查看发布页并手动审查。',
+        asset_hash: '下载内容校验失败，未安装。',
+        unsupported_install: '当前不是受支持的本地安装，请查看发布页。'
+      })[result?.result] ?? '安装未确认，旧版本不会被主动卸载。请查看发布页或稍后重试。');
+    } catch {
+      installReview = null;
+      show('installFeedback', '未收到安装结果，若面板未重载，请关掉再打开核对当前版本。');
+    } finally {
+      installBusy = false;
+      renderUpdate(updateView);
+    }
+  }
+  $('installUpdate').addEventListener('click', () => {
+    if (updateView?.latest?.asset && !updateView.error && !installReview)
+      void applyUpdate({ tag: updateView.latest.tag });
+  });
+  $('approveUpdate').addEventListener('click', () => {
+    if (installReview) void applyUpdate(installReview);
+  });
+  $('cancelUpdate').addEventListener('click', () => {
+    if (!installReview || installBusy) return;
+    const { token } = installReview;
+    installReview = null;
+    void request('updates.cancelInstall', { token }).catch(() => {});
+    show('installFeedback', '已取消安装。');
+    renderUpdate(updateView);
   });
   $('openUpdate').addEventListener('click', () => {
     const tag = updateView?.latest?.tag;

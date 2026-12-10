@@ -64,3 +64,33 @@ test('update button only opens the known GitHub release page after a user click'
   elements.get('openUpdate').click();
   assert.equal(opened.length, 1);
 });
+
+test('click-to-install approval requires a separate confirmation click', async () => {
+  const html = readFileSync(new URL('../panel/index.html', import.meta.url), 'utf8');
+  const js = readFileSync(new URL('../panel/app.js', import.meta.url), 'utf8');
+  const elements = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(m => [m[1], {
+    textContent: '', addEventListener(name, fn) { this[name] = fn; }
+  }]));
+  const listeners = new Map(), installs = [];
+  const document = { getElementById: id => elements.get(id), querySelectorAll: () => [] };
+  const window = { orca: { plugin: { on: (name, fn) => listeners.set(name, fn),
+    request: async (name, input) => {
+      if (name !== 'updates.install') return null;
+      installs.push(JSON.parse(JSON.stringify(input)));
+      return input.token ? { result: 'installed' } : { result: 'review', token: 'mock-review' };
+    }
+  } } };
+  runInNewContext(js, { document, window });
+  await Promise.resolve();
+  const notify = listeners.get('updates.changed');
+  notify({ current: '0.1.4', latest: { tag: 'v0.1.5-preview', asset: {} } });
+  assert.equal(installs.length, 0);
+  elements.get('installUpdate').click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(installs, [{ tag: 'v0.1.5-preview' }]);
+  assert.equal(elements.get('installReview').hidden, false);
+  elements.get('approveUpdate').click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(installs.at(-1), { tag: 'v0.1.5-preview', token: 'mock-review' });
+  assert.match(elements.get('installFeedback').textContent, /已安装新版/);
+});

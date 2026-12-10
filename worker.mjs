@@ -1,14 +1,16 @@
 import { execFile } from 'node:child_process';
 import { posix, win32 } from 'node:path';
-import { access } from 'node:fs/promises';
+import { access, readFile } from 'node:fs/promises';
 import { X_OK } from 'node:constants';
 import { promisify } from 'node:util';
 import { cycleIdentity, estimateBalance, readCosts, retryDelayMs, shouldNotify, validateConfig } from './lib/core.mjs';
-import { costsTransport, releasesTransport, resolveProxy, supportedProxyRuntime, validateProxy } from './lib/proxy.mjs';
+import { costsTransport, releaseAssetTransport, releasesTransport, resolveProxy, supportedProxyRuntime, validateProxy } from './lib/proxy.mjs';
 
 import { createUpdateCheck, readReleases } from './lib/updates.mjs';
 
-const VERSION = '0.1.3';
+import { makeInstaller } from './lib/update-orchestrator.mjs';
+
+const VERSION = '0.1.4';
 export const STATE_KEY = 'api-credit-monitor-v1';
 export const SECRET_KEY = 'openai-admin-key';
 export const POLL_MS = 300_000;
@@ -101,6 +103,26 @@ export function bundledCli(platform, executable) {
   if (platform === 'linux') return p.join(d, 'resources', 'bin', 'orca-ide');
   return null;
 }
+async function invokeInstall(dir, fingerprint) {
+  if (!process.env.ORCA_USER_DATA_PATH) throw new Error('unsupported_install');
+  const cli = bundledCli(process.platform, process.execPath);
+  if (!cli) throw new Error('unsupported_install');
+  const env = { ...process.env };
+  delete env.ELECTRON_RUN_AS_NODE;
+  delete env.BUN_BE_BUN;
+  const run = promisify(execFile);
+  const opts = { env, cwd: (process.platform === 'win32' ? win32 : posix).dirname(cli),
+    timeout: 7000, maxBuffer: 32_768, windowsHide: true, shell: false };
+  await access(cli, X_OK);
+  const inventory = (await run(cli, ['plugin', 'list', '--environment', 'local'], opts)).stdout;
+  const matches = inventory.split(/\r?\n/).filter(line => /^\S+\.api-credit-monitor\s/.test(line));
+  if (matches.length !== 1 || matches[0].split(/\s+/)[0] !== PLUGIN_KEY ||
+      matches[0].split(/\s+/)[1] !== VERSION) throw new Error('unsupported_install');
+  const args = ['plugin', 'install', dir, '--environment', 'local'];
+  if (fingerprint) args.push('--approve', fingerprint);
+  try { await run(cli, args, opts); return { ok: true }; }
+  catch (error) { return { ok: false, stdout: error.stdout, stderr: error.stderr }; }
+}
 async function revealPackagedPanel() {
   if (!process.env.ORCA_USER_DATA_PATH) return false;
   const cli = bundledCli(process.platform, process.execPath);
@@ -151,6 +173,20 @@ export function createWorker(orca, deps = {}) {
     })
   }) : null;
 
+  const installer = deps.enableUpdates ? makeInstaller({
+    now,
+    latest: () => {
+      const info = updates?.current();
+      return info && !info.error && now() - Date.parse(info.checkedAt) < 24 * 60 * 60 * 1000 ? info.latest : null;
+    },
+    manifest: async () => JSON.parse(await readFile(new URL('./orca-plugin.json', import.meta.url), 'utf8')),
+    connect: async signal => {
+      const route = await resolveRoute(state.proxy);
+      if (signal.aborted || (route.url && !runtime())) throw new Error('asset_network');
+      return releaseAssetTransport(route);
+    },
+    run: invokeInstall
+  }) : null;
   function current() {
     const balance = state.mode === 'demo' ? demoSnapshot(now(), state.demoTier) :
       estimateBalance(state.config, state.cache, now());
@@ -319,6 +355,12 @@ export function createWorker(orca, deps = {}) {
     await readSecret(); // Probe presence only; never forward the secret to state or a panel.
     orca.panels.handle('updates.state', () => updates?.current() ?? { current: VERSION });
     orca.panels.handle('updates.check', () => updates?.check(true) ?? { current: VERSION });
+    orca.panels.handle('updates.install', input => {
+      if (typeof input?.tag !== 'string' || input.tag.length > 64) return { result: 'unavailable' };
+      if (input.token != null && (typeof input.token !== 'string' || input.token.length !== 36)) return { result: 'expired' };
+      return installer?.install(input.tag, input.token ?? null) ?? { result: 'unavailable' };
+    });
+    orca.panels.handle('updates.cancelInstall', input => installer?.cancel(input?.token) ?? null);
     if (state.mode === 'live') void updates?.check().catch(() => {});
     orca.panels.handle('credits.state', () => current());
     // Scoped fetch is time-bounded; explicitly acknowledge a skip or result to the panel.
@@ -385,6 +427,7 @@ export function createWorker(orca, deps = {}) {
   function stop() {
     disposed = true;
     updates?.stop();
+    installer?.stop();
     generation++;
     unschedule(timer);
   }

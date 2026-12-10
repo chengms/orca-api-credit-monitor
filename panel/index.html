@@ -41,9 +41,18 @@
       <p id="updateStatus" role="status">正在读取插件版本…</p>
       <div class="actions">
         <button id="checkUpdate" type="button">检查新版</button>
+        <button id="installUpdate" type="button" hidden>下载并安装</button>
         <button id="openUpdate" type="button" hidden>查看更新（GitHub）</button>
       </div>
-      <p class="muted">自动检查公开 GitHub Releases，不上传账单数据或密钥，也不自动下载执行。保留现有设置请用本地安装方式原位升级。</p>
+      <p class="muted">自动检查公开 GitHub Releases，不上传账单数据或密钥，只在你点击后下载并调用 Orca 安装。</p>
+      <p id="installFeedback" role="status"></p>
+      <div id="installReview" hidden>
+        <p id="installReviewText"></p>
+        <div class="actions">
+          <button id="approveUpdate" type="button">批准此版本并安装</button>
+          <button id="cancelUpdate" type="button">取消</button>
+        </div>
+      </div>
     </section>
 
     <section>
