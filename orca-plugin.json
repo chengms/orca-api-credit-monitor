@@ -1,0 +1,35 @@
+{
+  "$schema": "https://raw.githubusercontent.com/stablyai/orca/4599350580d7208ee13806f40d7f7c573b025147/docs/schemas/plugins/orca-plugin.v2.schema.json",
+  "manifestVersion": 2,
+  "execution": "trusted-worker",
+  "id": "api-credit-monitor",
+  "name": "OpenAI API 赠额监控",
+  "version": "0.1.2",
+  "description": "只读查看 OpenAI API 组织成本及赠额估算；与 Orca 内置 Codex 额度独立。",
+  "engines": { "orca": ">=1.4.300" },
+  "pluginApi": 1,
+  "main": "worker.mjs",
+  "contributes": {
+    "panels": [
+      { "id": "overview", "title": "OpenAI API 赠额", "icon": "gauge", "entry": "panel/index.html" }
+    ],
+    "commands": [
+      { "id": "apiCredit.details", "title": "打开 OpenAI API 赠额详情" },
+      { "id": "apiCredit.refresh", "title": "刷新 OpenAI API 赠额" }
+    ],
+    "statusBarItems": [
+      {
+        "id": "api-credit",
+        "text": "API 赠额：未配置",
+        "icon": "gauge",
+        "tooltip": "OpenAI API 赠额（与 Codex 额度分开）",
+        "command": "apiCredit.details"
+      }
+    ]
+  },
+  "capabilities": [
+    { "kind": "storage:own" },
+    { "kind": "secrets:own" },
+    { "kind": "notifications:show" }
+  ]
+}

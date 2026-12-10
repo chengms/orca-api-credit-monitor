@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OpenAI API 赠额</title>
+  <link rel="stylesheet" href="./style.css">
+  <script src="./app.js" defer></script>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>OpenAI API 赠额</h1>
+      <p>独立于 Codex 订阅用量。余额以官方账单为准。</p>
+    </header>
+
+    <section class="summary" aria-label="本周期额度">
+      <div class="topline"><span id="source" class="pill">载入中</span><span id="tier"></span></div>
+      <p class="balance" id="balance">—</p>
+      <label for="bar">剩余额度 <strong id="percent">—</strong></label>
+      <progress id="bar" max="100" value="0" hidden></progress>
+      <dl>
+        <div><dt>本周期赠送总额</dt><dd id="grant">—</dd></div>
+        <div><dt>本周期已消耗赠额（估算）</dt><dd id="consumed">—</dd></div>
+        <div><dt>本周期组织成本（官方 API）</dt><dd id="costs">—</dd></div>
+        <div><dt>周期开始</dt><dd id="cycleStart">—</dd></div>
+        <div><dt>预计重置（已配置周期结束）</dt><dd id="cycleEnd">—</dd></div>
+        <div><dt>最后更新</dt><dd id="lastUpdated">—</dd></div>
+        <div><dt>余额校准时间</dt><dd id="calibrationAt">—</dd></div>
+      </dl>
+      <p id="state" class="muted" role="status">正在连接 Orca…</p>
+      <div class="actions">
+        <button id="refresh" type="button">刷新</button>
+        <button id="billing" type="button">打开官方账单</button>
+        <button id="creditGrants" type="button">查看官方赠额</button>
+      </div>
+      <p id="refreshFeedback" class="muted" role="status"></p>
+    </section>
+
+    <section>
+      <details>
+        <summary>网络代理</summary>
+        <p id="networkState" class="muted" role="status">正在检查连接路径…</p>
+        <form id="networkConfig">
+          <label>连接方式
+            <select id="proxyMode">
+              <option value="auto">自动（本机环境 / Windows 系统代理）</option>
+              <option value="local">手动填写本机 HTTP 代理</option>
+              <option value="direct">始终直连</option>
+            </select>
+          </label>
+          <label>手动代理地址
+            <input id="proxyUrl" type="text" placeholder="http://127.0.0.1:7890" autocomplete="off" spellcheck="false">
+          </label>
+          <p class="muted">用本机 HTTP 或混合端口，不读取浏览器扩展、Cookie 或代理密码。不支持仅 SOCKS、PAC 或远程代理。</p>
+          <button type="submit">保存代理设置</button>
+        </form>
+      </details>
+    </section>
+
+    <section>
+      <details id="settings">
+        <summary>配置周期和余额校准</summary>
+        <form id="config">
+          <label>该周期的实际赠额（USD）
+            <input name="grantUsd" type="text" inputmode="decimal" placeholder="例如 100.00" required autocomplete="off">
+          </label>
+          <p class="muted">按官方发放记录填写。首次按比例发放时，不能填整月额度。</p>
+          <label>当前周期开始
+            <input name="cycleStart" type="text" placeholder="2026-12-07T08:00:00+08:00" required autocomplete="off">
+          </label>
+          <label>当前周期结束 / 重置
+            <input name="cycleEnd" type="text" placeholder="2027-01-07T08:00:00+08:00" required autocomplete="off">
+          </label>
+          <p class="muted">输入带时区的 ISO 时间，如示例的 +08:00；不自动假定续发、额度或时刻。</p>
+          <label>接收赠额的组织 ID（可选）
+            <input name="organization" type="text" placeholder="org-…" autocomplete="off" spellcheck="false">
+          </label>
+          <fieldset>
+            <legend>官方余额校准（可选）</legend>
+            <label>当时在 Credit Grants 看到的剩余（USD）
+              <input name="balanceUsd" type="text" placeholder="例如 87.50" inputmode="decimal" autocomplete="off">
+            </label>
+            <label>同一时间核对的本周期组织成本（USD，可留空）
+              <input name="costsUsd" type="text" placeholder="例如 12.50" inputmode="decimal" autocomplete="off">
+            </label>
+            <label>该余额的核对时间
+              <input name="at" type="text" placeholder="2026-12-10T10:00:00+08:00" autocomplete="off">
+            </label>
+            <p class="muted">有同口径成本才会用后续成本差额推算。留空时仅显示手工快照，不把它当实时余额。</p>
+          </fieldset>
+          <button type="submit">保存周期设置</button>
+        </form>
+      </details>
+    </section>
+
+    <section>
+      <details>
+        <summary>本机 Admin Key</summary>
+        <p class="muted">需要赠额所在组织独立的 Admin API Key，不能复用 OpenCode 的普通 Key。Admin Key 权限很高；仅在信任此插件、且 Orca 显示系统加密可用时启用。密钥只存于该插件的加密存储，不显示或导出。</p>
+        <p id="keyState" role="status">尚未核实凭据保护。</p>
+        <form id="credential">
+          <label>输入或替换 Admin Key
+            <input id="key" type="password" placeholder="sk-admin-…" required maxlength="500" autocomplete="off" spellcheck="false">
+          </label>
+          <div class="actions">
+            <button id="saveKey" type="submit" disabled>加密保存</button>
+            <button id="deleteKey" type="button" disabled>移除 Admin Key</button>
+          </div>
+        </form>
+        <p class="muted">换 Key 会丢弃旧成本快照和余额校准；输入新 Key 后请核对其组织。移除只删除这台设备的本插件副本。</p>
+      </details>
+    </section>
+
+    <section>
+      <details>
+        <summary>离线演示与计算说明</summary>
+        <div class="actions">
+          <button data-mode="normal" type="button">演示：正常</button>
+          <button data-mode="warning" type="button">演示：低于 20%</button>
+          <button data-mode="critical" type="button">演示：低于 5%</button>
+          <button data-mode="live" type="button">显示实际数据</button>
+        </div>
+        <p class="muted">演示全是合成数据，不请求 API，也不弹实际额度警告。真实模式在 Orca 启用插件时每 5 分钟查一次官方组织成本；限流时退避，手动刷新也不跳过退避。</p>
+        <p class="muted">官方成本不等于赠额扣款。成本入账延迟、周期边界、返还和调整、赠额与购买余额并存，以及组织内其它项目都会造成差异。此插件不读取账单 Cookie、不调用模型、不充值。</p>
+      </details>
+    </section>
+    <p id="feedback" role="alert" aria-live="polite"></p>
+  </main>
+</body>
+</html>
